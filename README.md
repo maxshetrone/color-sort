@@ -1,8 +1,21 @@
 # Color Sort
 
-A water-sort puzzle game built with Godot 4.8. Pour colored liquids between bottles until every bottle holds a single color. Includes a handcrafted campaign, a random level generator, a level editor with shareable `CS1:` level codes, daily challenges and stats, themes, accessibility options (color-blind shapes, hidden colors) and keyboard/gamepad navigation.
+A water-sort puzzle game built with Godot 4.8. Pour colored liquids between bottles until every bottle holds a single color.
 
-## Run locally (editor)
+**Play in the browser:** <https://maxshetrone.github.io/color-sort/>
+
+Features: handcrafted campaign, random level generator, level editor with shareable `CS1:` level codes, daily challenge and stats, unlockable themes, undo/redo history scrubber, accessibility options (color-blind shapes, hidden colors), and keyboard/gamepad navigation.
+
+## Project layout
+
+- `scripts/core/` — puzzle rules, solver, generator, level codec, campaign
+- `scripts/game/` — gameplay (bottles, pouring, board layout, effects)
+- `scripts/editor/` — level editor
+- `scripts/ui/` — menus and screens
+- `scripts/autoload/` — `App` (state, save data) and `Sfx` (sound + music)
+- `scenes/`, `shaders/`, `tests/` — scenes, background shader, headless test suites
+
+## Run locally
 
 Open `project.godot` in Godot 4.8 and press F5, or from a terminal:
 
@@ -34,13 +47,11 @@ godot --headless --path . --export-release "Web" build/web/index.html
 
 ## Deploy to GitHub Pages
 
-A workflow is included at `.github/workflows/deploy-web.yml`. It downloads Godot 4.8 + export templates, exports the Web preset, and publishes `build/web` to GitHub Pages on every push to `main`.
+The workflow at `.github/workflows/deploy-web.yml` exports the Web build and publishes it to GitHub Pages on every push to `main`.
 
-1. Push this folder as a GitHub repository (root = the folder containing `project.godot`).
-2. In the repo: **Settings → Pages → Source: GitHub Actions**.
-3. Push to `main` (or run the workflow manually). The game will be at `https://<username>.github.io/<repo>/`.
+**One-time setup:** in the repo, open **Settings → Pages → Source** and select **GitHub Actions**. You can then trigger a deploy from the **Actions** tab (or just push to `main`).
 
-Alternative without CI: copy `build/web` to `docs/` and set **Settings → Pages → Deploy from a branch → main /docs**.
+The game is served at <https://maxshetrone.github.io/color-sort/>.
 
 ## Play on iPad
 
