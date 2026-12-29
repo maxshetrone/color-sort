@@ -115,19 +115,19 @@ static func _kind_styles(kind: String) -> Dictionary:
 
 ## Unlockable background themes ("unlock" = campaign levels cleared needed).
 const BACKGROUND_THEMES: Array = [
-	{"id": "midnight", "name": "Midnight", "unlock": 0, "top": Color("#16123c"), "bottom": Color("#0a0820"), "glow_a": Color("#5b45d8"), "glow_b": Color("#2a4dd8")},
+	{"id": "midnight", "name": "Midnight", "unlock": 0, "top": Color("#2b2266"), "bottom": Color("#0f0c2c"), "glow_a": Color("#7c5cff"), "glow_b": Color("#2ea8ff")},
 	{"id": "sunset", "name": "Sunset", "unlock": 3, "top": Color("#5b2a6e"), "bottom": Color("#2a0f2f"), "glow_a": Color("#ff7a59"), "glow_b": Color("#ffb347")},
 	{"id": "ocean", "name": "Deep Ocean", "unlock": 6, "top": Color("#123a63"), "bottom": Color("#07182e"), "glow_a": Color("#22c1c3"), "glow_b": Color("#2e6fff")},
 	{"id": "forest", "name": "Evergreen", "unlock": 10, "top": Color("#17453a"), "bottom": Color("#081c17"), "glow_a": Color("#31d68a"), "glow_b": Color("#9be564")},
 	{"id": "berry", "name": "Berry Pop", "unlock": 15, "top": Color("#57215c"), "bottom": Color("#200b2b"), "glow_a": Color("#ff5cc8"), "glow_b": Color("#7c5cff")},
 ]
 
-## Unlockable bottle glass styles (dark glass + glowing rim outline).
+## Unlockable bottle glass styles.
 const BOTTLE_SKINS: Array = [
-	{"id": "classic", "name": "Classic Glass", "unlock": 0, "glass_bg": Color("#191641"), "glass_border": Color("#6367ff"), "rim_bg": Color("#2b2769"), "rim_border": Color("#7a7eff"), "border_w": 2, "gloss": 0.0},
-	{"id": "gold", "name": "Gold Rim", "unlock": 4, "glass_bg": Color("#1a1531"), "glass_border": Color("#f2b83e"), "rim_bg": Color("#33284a"), "rim_border": Color("#f8cf68"), "border_w": 2, "gloss": 0.0},
-	{"id": "frosted", "name": "Frosted", "unlock": 8, "glass_bg": Color("#1c2354"), "glass_border": Color("#d3dcff"), "rim_bg": Color("#303a80"), "rim_border": Color("#e8eeff"), "border_w": 3, "gloss": 0.0},
-	{"id": "neon", "name": "Neon Glow", "unlock": 12, "glass_bg": Color("#0f1a2e"), "glass_border": Color("#45e0ff"), "rim_bg": Color("#133350"), "rim_border": Color("#6ff2ff"), "border_w": 3, "gloss": 0.0},
+	{"id": "classic", "name": "Classic Glass", "unlock": 0, "glass_bg": Color(1, 1, 1, 0.06), "glass_border": Color(1, 1, 1, 0.30), "border_w": 2, "rim_bg": Color(1, 1, 1, 0.15), "rim_border": Color(1, 1, 1, 0.42), "gloss": 0.13},
+	{"id": "gold", "name": "Gold Rim", "unlock": 4, "glass_bg": Color(1.0, 0.95, 0.8, 0.07), "glass_border": Color(1.0, 0.84, 0.4, 0.55), "border_w": 2, "rim_bg": Color(1.0, 0.84, 0.4, 0.22), "rim_border": Color(1.0, 0.88, 0.5, 0.85), "gloss": 0.16},
+	{"id": "frosted", "name": "Frosted", "unlock": 8, "glass_bg": Color(1, 1, 1, 0.16), "glass_border": Color(1, 1, 1, 0.55), "border_w": 3, "rim_bg": Color(1, 1, 1, 0.30), "rim_border": Color(1, 1, 1, 0.75), "gloss": 0.20},
+	{"id": "neon", "name": "Neon Glow", "unlock": 12, "glass_bg": Color(0.5, 0.95, 1.0, 0.07), "glass_border": Color(0.45, 0.95, 1.0, 0.75), "border_w": 3, "rim_bg": Color(0.45, 0.95, 1.0, 0.20), "rim_border": Color(0.6, 1.0, 1.0, 0.90), "gloss": 0.15},
 ]
 
 

@@ -3,18 +3,18 @@ extends RefCounted
 ## Central palette for the puzzle liquids and small color helpers.
 
 const COLOR_HEX: Array[String] = [
-	"#ff5d6a", # Red
-	"#ff9d3f", # Orange
-	"#ffe14d", # Yellow
-	"#a8d94b", # Lime
-	"#3fd97a", # Green
-	"#4fd9d2", # Teal
-	"#4fb0ff", # Sky
-	"#6384ff", # Blue
-	"#a56ef0", # Purple
-	"#ef6fd6", # Magenta
-	"#b07a54", # Brown
-	"#96a2c4", # Slate
+	"#ff4d4d", # Red
+	"#ff8a1e", # Orange
+	"#ffd93b", # Yellow
+	"#8fd64f", # Lime
+	"#22c55e", # Green
+	"#14c4b8", # Teal
+	"#2fa8ff", # Sky
+	"#3b6bff", # Blue
+	"#8b5cf6", # Purple
+	"#f050c8", # Magenta
+	"#a9714b", # Brown
+	"#8c97ad", # Slate
 ]
 
 const COLOR_NAMES: Array[String] = [
