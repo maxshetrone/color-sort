@@ -55,7 +55,7 @@ func _replay(bottles: Array, caps: Variant, moves: Array) -> Array:
 
 func _test_palette() -> void:
 	check(Palette.color_count() == 12, "palette has 12 colors")
-	check(Palette.color_for(0) == Color("#ff4d4d"), "palette color 0")
+	check(Palette.color_for(0) == Color("#ff5d6a"), "palette color 0")
 	check(Palette.color_for(99) == Palette.color_for(99 % 12), "palette wraps ids")
 	check(Palette.color_name(0) == "Red", "palette name 0")
 

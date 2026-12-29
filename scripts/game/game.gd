@@ -13,7 +13,8 @@ const TRANSFER_MIN_TIME := 0.45  # shortest possible transfer phase
 const STREAM_IN_TIME := 0.12
 const STREAM_OUT_TIME := 0.16
 const RETURN_TIME := 0.28
-const TILT_DEGREES := 64.0
+const TILT_START_DEGREES := 96.0    # lean when the pour begins
+const TILT_EMPTY_DEGREES := 162.0   # almost upside down once the source runs dry
 const HINT_NODE_LIMIT := 30000
 const HINT_SHOW_TIME := 2.6
 const ADD_BOTTLE_USES := 1
@@ -77,6 +78,7 @@ var _pour_committed: int = 0
 var _pour_dst_base: int = 0
 var _pour_stream_start: Vector2 = Vector2.ZERO
 var _pour_dir: float = 1.0
+var _pour_units_total: int = 0
 
 
 func _ready() -> void:
@@ -523,6 +525,7 @@ func _do_pour(from_idx: int, to_idx: int) -> void:
 	_pour_dst = dst
 	_pour_color = color
 	_pour_k = k
+	_pour_units_total = maxi(1, (bottles[from_idx] as Array).size())
 	_pour_committed = 0
 	_pour_dst_base = dst.colors.size()
 	src.selected = false
@@ -536,7 +539,7 @@ func _do_pour(from_idx: int, to_idx: int) -> void:
 	var pour_point: Vector2 = dst_mouth + Vector2(-dir * src.body_w * 0.10, -hover_low)
 	var pos_high: Vector2 = point_high - mouth_offset
 	var target_pos: Vector2 = pour_point - mouth_offset
-	var angle: float = dir * deg_to_rad(TILT_DEGREES)
+	var angle: float = dir * deg_to_rad(TILT_START_DEGREES)
 	var old: Tween = _pos_tweens.get(src)
 	if old != null and old.is_valid():
 		old.kill()
@@ -658,6 +661,7 @@ func _apply_pour_progress(progress: float) -> void:
 	_pour_dst.queue_redraw()
 	var end_pt: Vector2 = _pour_stream_end(progress)
 	stream.set_points(_pour_stream_start, _pour_stream_ctrl(end_pt), end_pt)
+	_set_pour_tilt(progress)
 
 
 func _finish_pour_progress() -> void:
@@ -669,6 +673,17 @@ func _finish_pour_progress() -> void:
 	_pour_dst.grow_color = -1
 	_pour_dst.grow_fill = 0.0
 	_pour_dst.queue_redraw()
+	_set_pour_tilt(float(_pour_k))
+
+
+## Progressively tips the pouring bottle further as it empties: a full-ish
+## bottle leans gently, a bottle that runs dry ends almost upside down.
+func _set_pour_tilt(progress: float) -> void:
+	if _pour_src == null:
+		return
+	var f: float = clampf(progress / float(maxi(1, _pour_units_total)), 0.0, 1.0)
+	var eased: float = f * f * (3.0 - 2.0 * f)
+	_pour_src.rotation = _pour_dir * deg_to_rad(lerpf(TILT_START_DEGREES, TILT_EMPTY_DEGREES, eased))
 
 
 ## Runs the queued pours one after another once the board is idle again.

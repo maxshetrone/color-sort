@@ -27,17 +27,14 @@ var _hover_slot: int = -1
 var _dragging: bool = false
 var _last_slot: int = -1
 
-var _sb_glass: StyleBoxFlat
-var _sb_rim: StyleBoxFlat
-var _sb_gloss: StyleBoxFlat
-var _sb_shade: StyleBoxFlat
-var _sb_surface_shine: StyleBoxFlat
+var _outline: PackedVector2Array = PackedVector2Array()
+var _skin: Dictionary = {}
+var _sb_lip: StyleBoxFlat
 var _sb_slot_plain: StyleBoxFlat
 var _sb_slot_bottom: StyleBoxFlat
 var _sb_hover: StyleBoxFlat
 var _sb_lock: StyleBoxFlat
-var _sb_layers: Dictionary = {}
-var _border_base: Color = Color(1, 1, 1, 0.30)
+var _pill_styles: Dictionary = {}
 
 
 func _init() -> void:
@@ -55,8 +52,9 @@ func setup(width: float, cap: int) -> void:
 	cav_top = BottleArt.cavity_top(width)
 	cav_bot = cav_top + slot_h * float(cap)
 	inner_w = width - 2.0 * wall_t
-	bottom_r = inner_w * 0.5
+	bottom_r = BottleArt.bottom_radius(width)
 	size = Vector2(width, BottleArt.total_height(width, cap))
+	_outline = BottleArt.silhouette(width, size.y)
 	configured = true
 	_rebuild_styles()
 	queue_redraw()
@@ -65,36 +63,19 @@ func setup(width: float, cap: int) -> void:
 func _rebuild_styles() -> void:
 	var w: float = body_w
 	var skin: Dictionary = UiKit.bottle_skin(App.skin_id)
-	var border_w: int = int(skin["border_w"])
-	var r_body_bottom: int = int(round(w * 0.5))
-	var r_body_top: int = int(round(rim_h * 0.5))
-	_border_base = skin["glass_border"]
-	_sb_glass = BottleArt.style(skin["glass_bg"], r_body_top, r_body_top, r_body_bottom, r_body_bottom, _border_base, border_w)
-	var r_rim: int = int(round(rim_h * 0.45))
-	_sb_rim = BottleArt.style(skin["rim_bg"], r_rim, r_rim, r_rim, r_rim, skin["rim_border"], border_w)
-	var strip_w: float = maxf(4.0, inner_w * 0.13)
-	var strip_r: int = int(round(strip_w * 0.5))
-	_sb_gloss = BottleArt.style(Color(1, 1, 1, float(skin["gloss"])), strip_r, strip_r, strip_r, strip_r)
-	_sb_shade = BottleArt.style(Color(0, 0, 0, 0.09), strip_r, strip_r, strip_r, strip_r)
-	var r_surf: int = int(round(maxf(3.0, w * 0.075)))
-	_sb_surface_shine = BottleArt.style(Color(1, 1, 1, 0.22), r_surf, r_surf, 2, 2)
-	_sb_slot_plain = BottleArt.style(Color(1, 1, 1, 0.045), 8, 8, 8, 8, Color(1, 1, 1, 0.14), 1)
-	var rb: int = maxi(6, int(round(bottom_r)) - 3)
-	_sb_slot_bottom = BottleArt.style(Color(1, 1, 1, 0.045), 8, 8, rb, rb, Color(1, 1, 1, 0.14), 1)
-	_sb_hover = BottleArt.style(Color(1, 1, 1, 0.24), 8, 8, 8, 8, Color(1, 1, 1, 0.75), 2)
-	_sb_lock = BottleArt.style(Color.TRANSPARENT, r_body_top, r_body_top, r_body_bottom, r_body_bottom, Color("#ffd93d"), 2)
-	_sb_layers.clear()
-
-
-func _layer_style(rounded_bottom: bool, rounded_top: bool) -> StyleBoxFlat:
-	var key: String = ("b" if rounded_bottom else "-") + ("t" if rounded_top else "-")
-	if _sb_layers.has(key):
-		return _sb_layers[key]
-	var rb: int = int(round(bottom_r)) if rounded_bottom else 0
-	var rt: int = int(round(maxf(3.0, body_w * 0.075))) if rounded_top else 0
-	var sb: StyleBoxFlat = BottleArt.style(Color.WHITE, rt, rt, rb, rb)
-	_sb_layers[key] = sb
-	return sb
+	_skin = skin
+	var stroke: int = maxi(2, int(round(BottleArt.outline_width(w))))
+	var r_lip: int = int(round(rim_h * 0.46))
+	_sb_lip = BottleArt.style(skin["rim_bg"], r_lip, r_lip, r_lip, r_lip, skin["rim_border"], stroke)
+	var pad_x: float = maxf(1.5, inner_w * 0.055)
+	var pill_w: float = inner_w - 2.0 * pad_x
+	var r_pill: int = int(round(minf(pill_w * 0.16, slot_h * 0.34)))
+	_sb_slot_plain = BottleArt.style(Color(1, 1, 1, 0.035), r_pill, r_pill, r_pill, r_pill, Color(1, 1, 1, 0.10), 1)
+	_sb_slot_bottom = _sb_slot_plain
+	_sb_hover = BottleArt.style(Color(1, 1, 1, 0.24), r_pill, r_pill, r_pill, r_pill, Color(1, 1, 1, 0.75), 2)
+	var rb: int = int(round(bottom_r))
+	_sb_lock = BottleArt.style(Color.TRANSPARENT, r_lip, r_lip, rb, rb, Color("#ffd93d"), 2)
+	_pill_styles.clear()
 
 
 func _units() -> Array:
@@ -196,56 +177,24 @@ func _erase_at(pos: Vector2) -> void:
 
 
 func _draw() -> void:
-	if _sb_glass == null:
+	if _outline.is_empty():
 		return
 	var h_total: float = size.y
 	var units: Array = _units()
 	var hover_active: bool = _hover_slot >= 0 and not locked
-	_sb_glass.border_color = _border_base.lightened(0.35) if hover_active else _border_base
-	draw_style_box(_sb_glass, Rect2(0.0, 0.0, body_w, h_total))
+	BottleArt.draw_shell(self, _outline, body_w, _skin, hover_active, _sb_lip)
 	# empty slot guides
+	var pad_x: float = maxf(1.5, inner_w * 0.055)
 	for i in range(units.size(), _capacity):
 		var bottom_y: float = cav_bot - float(i) * slot_h
-		var rect := Rect2(wall_t + 2.0, bottom_y - slot_h + 3.0, inner_w - 4.0, slot_h - 6.0)
-		var sb: StyleBoxFlat = _sb_slot_bottom if i == 0 else _sb_slot_plain
-		draw_style_box(sb, rect)
-	# liquid layers
-	var total: int = units.size()
-	for i in total:
-		var bottom_y2: float = cav_bot - float(i) * slot_h
-		_draw_layer_unit(Rect2(wall_t, bottom_y2 - slot_h, inner_w, slot_h), int(units[i]), i == 0, i == total - 1)
-	_draw_gloss()
-	draw_style_box(_sb_rim, Rect2(-2.0, 0.0, body_w + 4.0, rim_h))
+		var rect := Rect2(wall_t + pad_x, bottom_y - slot_h + 3.0, inner_w - 2.0 * pad_x, slot_h - 6.0)
+		draw_style_box(_sb_slot_plain, rect)
+	# liquid blocks
+	BottleArt.draw_liquid(self, units, slot_h, cav_bot, wall_t, inner_w, 0.0, -1, 0.0, false, App.colorblind, _pill_styles)
 	if locked:
 		draw_style_box(_sb_lock, Rect2(-4.0, -4.0, body_w + 8.0, h_total + 8.0))
 	if _hover_slot >= 0 and not locked:
 		_draw_hover(units)
-
-
-func _draw_layer_unit(rect: Rect2, color_id: int, rounded_bottom: bool, surface: bool) -> void:
-	var col: Color = GamePalette.color_for(color_id)
-	var sb: StyleBoxFlat = _layer_style(rounded_bottom, surface)
-	sb.bg_color = col
-	draw_style_box(sb, rect)
-	if surface:
-		var shine_h: float = minf(5.0, rect.size.y * 0.30)
-		if shine_h >= 1.0:
-			_sb_surface_shine.bg_color = col.lightened(0.28)
-			_sb_surface_shine.bg_color.a = 0.75
-			draw_style_box(_sb_surface_shine, Rect2(rect.position.x + 2.0, rect.position.y + 0.5, rect.size.x - 4.0, shine_h))
-	if App.colorblind:
-		var rr: float = minf(rect.size.x * 0.22, rect.size.y * 0.30)
-		if rr >= 3.0:
-			SymbolArt.draw(self, color_id, rect.position + rect.size * 0.5, rr, Color(1.0, 1.0, 1.0, 0.58))
-
-
-func _draw_gloss() -> void:
-	var strip_w: float = maxf(4.0, inner_w * 0.13)
-	var gy: float = cav_top + slot_h * 0.20
-	var gh: float = (cav_bot - cav_top) - slot_h * 0.42
-	if gh > 10.0:
-		draw_style_box(_sb_gloss, Rect2(wall_t + inner_w * 0.14, gy, strip_w, gh))
-		draw_style_box(_sb_shade, Rect2(wall_t + inner_w - inner_w * 0.16 - strip_w, gy + 4.0, strip_w, gh - 8.0))
 
 
 func _draw_hover(units: Array) -> void:
@@ -275,7 +224,8 @@ func _draw_hover(units: Array) -> void:
 		return
 	for s in range(from_slot, to_slot + 1):
 		var bottom_y: float = cav_bot - float(s) * slot_h
-		var rect := Rect2(wall_t + 1.0, bottom_y - slot_h + 1.0, inner_w - 2.0, slot_h - 2.0)
+		var h_pad: float = maxf(1.5, inner_w * 0.055)
+		var rect := Rect2(wall_t + h_pad, bottom_y - slot_h + 1.5, inner_w - 2.0 * h_pad, slot_h - 3.0)
 		if mode == "add":
 			var c: Color = GamePalette.color_for(sel)
 			_sb_hover.bg_color = Color(c, 0.45)
