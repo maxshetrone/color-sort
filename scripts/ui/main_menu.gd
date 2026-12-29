@@ -81,6 +81,19 @@ func _build() -> void:
 	play_btn.pressed.connect(_on_play_pressed)
 	btn_box.add_child(play_btn)
 	daily_btn = _add_menu_button(btn_box, "", "secondary", _on_daily_pressed)
+	var modes_row := HBoxContainer.new()
+	modes_row.add_theme_constant_override("separation", 13)
+	btn_box.add_child(modes_row)
+	var archive_btn := UiKit.btn("Daily Archive", "secondary", 23)
+	archive_btn.custom_minimum_size = Vector2(0, 56)
+	archive_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	archive_btn.pressed.connect(_on_archive_pressed)
+	modes_row.add_child(archive_btn)
+	var ta_btn := UiKit.btn("Time Attack", "secondary", 23)
+	ta_btn.custom_minimum_size = Vector2(0, 56)
+	ta_btn.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	ta_btn.pressed.connect(_on_time_attack_pressed)
+	modes_row.add_child(ta_btn)
 	_add_menu_button(btn_box, "Random Puzzle", "secondary", _on_random_pressed)
 	_add_menu_button(btn_box, "Level Editor", "secondary", _on_editor_pressed)
 	_add_menu_button(btn_box, "My Levels", "secondary", _on_my_levels_pressed)
@@ -179,6 +192,16 @@ func _on_daily_pressed() -> void:
 	App.start_daily()
 
 
+func _on_archive_pressed() -> void:
+	Sfx.play("click")
+	App.goto_scene(App.SCENE_ARCHIVE)
+
+
+func _on_time_attack_pressed() -> void:
+	Sfx.play("click")
+	App.goto_scene(App.SCENE_TIME_ATTACK)
+
+
 func _on_settings_pressed() -> void:
 	Sfx.play("click")
 	App.goto_scene(App.SCENE_SETTINGS)
@@ -211,6 +234,7 @@ func _on_how_to_pressed() -> void:
 		"You can only pour onto an empty bottle or onto the same color. A full run of one color pours at once, as far as there is space.\n\n" +
 		"Sort every color into its own bottle to win. On Hidden Colors levels only the top layer of each bottle is visible until you pour!\n\n" +
 		"Line up your next pour while one is animating. Stuck? Use Undo/Redo, the history slider, Restart, Hint, or the once-per-puzzle + Bottle power-up.\n\n" +
+		"Want more? Time Attack races the clock (starting on your first pour), the Daily Archive replays past dailies for a best-move record, and Random Puzzle can switch on Challenge modifiers that block Undo, Hints or the + Bottle power-up.\n\n" +
 		"Keyboard: arrows/WASD move the cursor, Enter pours, Esc goes back, U undo, Y redo, R restart, H hint, B add bottle.",
 		[{"text": "Got it", "kind": "primary"}],
 		{"width": 720, "body_size": 21})

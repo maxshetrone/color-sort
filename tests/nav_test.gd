@@ -117,6 +117,34 @@ class Driver extends Node:
 				ml_back.pressed.emit()
 		menu = await wait_scene("MainMenu")
 		check(menu != null, "nav: my levels back returns to menu")
+		if menu == null:
+			return _finish()
+		var ta_btn: Button = find_button(menu, "Time Attack", true)
+		check(ta_btn != null, "nav: time attack button")
+		if ta_btn != null:
+			ta_btn.pressed.emit()
+		var ta: Node = await wait_scene("TimeAttack")
+		check(ta != null, "nav: time attack screen loads")
+		if ta != null:
+			var ta_back: Button = find_button(ta, "←", true)
+			if ta_back != null:
+				ta_back.pressed.emit()
+		menu = await wait_scene("MainMenu")
+		check(menu != null, "nav: time attack back returns to menu")
+		if menu == null:
+			return _finish()
+		var arch_btn: Button = find_button(menu, "Daily Archive", true)
+		check(arch_btn != null, "nav: daily archive button")
+		if arch_btn != null:
+			arch_btn.pressed.emit()
+		var arch: Node = await wait_scene("DailyArchive")
+		check(arch != null, "nav: daily archive screen loads")
+		if arch != null:
+			var arch_back: Button = find_button(arch, "←", true)
+			if arch_back != null:
+				arch_back.pressed.emit()
+		menu = await wait_scene("MainMenu")
+		check(menu != null, "nav: daily archive back returns to menu")
 		_finish()
 
 	func _finish() -> void:

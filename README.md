@@ -4,7 +4,7 @@ A water-sort puzzle game built with Godot 4.8. Pour colored liquids between bott
 
 **Play in the browser:** <https://maxshetrone.github.io/color-sort/>
 
-Features: handcrafted campaign, random level generator, level editor with shareable `CS1:` level codes, daily challenge and stats, unlockable themes, undo/redo history scrubber, accessibility options (color-blind shapes, hidden colors), and keyboard/gamepad navigation.
+Features: endless campaign, random puzzle generator with optional challenge modifiers (no undo / no hints / no power-up), daily challenge plus a Daily Archive of past dailies, Time Attack with saved best times per difficulty, level editor with shareable `CS1:` level codes, stats, unlockable themes, undo/redo history scrubber, accessibility options (color-blind shapes, hidden colors), and keyboard/gamepad navigation.
 
 ## Project layout
 

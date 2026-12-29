@@ -17,6 +17,9 @@ func _ready() -> void:
 	App.pending_level = null
 	App.pending_level_id = ""
 	App.random_prefs = {"colors": 5, "capacity": 4, "empties": 2, "shuffle": 1}
+	App.random_mods = {"no_undo": false, "no_hints": false, "no_powerups": false}
+	App.daily_results = {}
+	App.time_attack_best = {}
 	await _test_main_menu()
 	await _test_game_campaign()
 	await _test_mixed_caps_game()
@@ -29,6 +32,9 @@ func _ready() -> void:
 	await _test_editor_extras()
 	await _test_settings()
 	await _test_daily()
+	await _test_daily_archive()
+	await _test_time_attack()
+	await _test_challenge_modifiers()
 	App.navigation_enabled = true
 	print("UI checks: %d, failures: %d" % [_checks, _failures.size()])
 	for f in _failures:
@@ -156,6 +162,18 @@ func _test_main_menu() -> void:
 		check(App.pending_origin == "daily", "menu: Daily sets daily origin")
 		check(App.pending_level != null and str((App.pending_level as LevelData).meta.get("daily", "")) == App.today_string(), "menu: daily level carries today's date")
 	App.pending_level = null
+	var archive_btn := _find_button(menu, "Daily Archive", true)
+	check(archive_btn != null, "menu: Daily Archive button exists")
+	if archive_btn != null:
+		App.last_requested_scene = ""
+		archive_btn.pressed.emit()
+		check(App.last_requested_scene == App.SCENE_ARCHIVE, "menu: Daily Archive requests archive scene")
+	var ta_btn := _find_button(menu, "Time Attack", true)
+	check(ta_btn != null, "menu: Time Attack button exists")
+	if ta_btn != null:
+		App.last_requested_scene = ""
+		ta_btn.pressed.emit()
+		check(App.last_requested_scene == App.SCENE_TIME_ATTACK, "menu: Time Attack requests time attack scene")
 	var set_btn := _find_button(menu, "Settings", true)
 	check(set_btn != null, "menu: settings button exists")
 	if set_btn != null:
@@ -953,3 +971,317 @@ func _test_daily() -> void:
 	App.pending_level = null
 	game.queue_free()
 	await get_tree().process_frame
+
+
+# ------------------------------------------------------------ daily archive
+
+func _test_daily_archive() -> void:
+	App.daily_results = {}
+	App.stats["total_moves"] = 0
+	var yesterday: String = App.yesterday_string()
+	var dates: Array = App.recent_daily_dates(5)
+	check(dates.size() == 5, "archive: five dates listed")
+	check(str(dates[0]) == yesterday, "archive: newest entry is yesterday (%s)" % str(dates[0]))
+	var unique: Dictionary = {}
+	for d in dates:
+		unique[str(d)] = true
+	check(unique.size() == 5, "archive: dates are distinct")
+	# The archived daily is deterministic, tagged and solvable.
+	var y1: LevelData = App.daily_level_for(yesterday)
+	var y2: LevelData = App.daily_level_for(yesterday)
+	check(y1.bottles == y2.bottles and y1.capacity == y2.capacity, "archive: level deterministic for the date")
+	check(str(y1.meta.get("daily", "")) == yesterday, "archive: level carries the date")
+	check(y1.source == "daily", "archive: level source is daily")
+	var res: Dictionary = LevelSolver.solve(y1.bottles, y1.caps(), 60000)
+	check(int(res["status"]) == LevelSolver.Status.SOLVABLE, "archive: archived daily is solvable")
+	# Today's daily is unchanged by the dated lookup.
+	var today_lvl: LevelData = App.daily_level()
+	var via_date: LevelData = App.daily_level_for(App.today_string())
+	check(today_lvl.bottles == via_date.bottles and today_lvl.capacity == via_date.capacity, "archive: today's daily matches dated lookup")
+	check(today_lvl.hidden == via_date.hidden and bool(today_lvl.hidden) == App.daily_hidden_for(App.today_string()), "archive: hidden rule consistent")
+	# Archive results track best moves without touching the streak.
+	App.daily_done_date = App.today_string()
+	App.daily_streak = 3
+	var before_done: String = App.daily_done_date
+	var info: Dictionary = App.complete_daily_archive(yesterday, 12)
+	check(bool(info["new_best"]) and int(info["best"]) == 12, "archive: first clear sets best")
+	check(App.daily_archive_best(yesterday) == 12, "archive: best lookup")
+	check(App.daily_done_date == before_done and int(App.daily_streak) == 3, "archive: replay does not touch today's streak state")
+	check(int(App.stats["total_moves"]) == 12, "archive: moves counted in stats")
+	var info2: Dictionary = App.complete_daily_archive(yesterday, 15)
+	check(not bool(info2["new_best"]) and int(info2["best"]) == 12, "archive: slower replay keeps best")
+	var info3: Dictionary = App.complete_daily_archive(yesterday, 9)
+	check(bool(info3["new_best"]) and int(info3["best"]) == 9, "archive: faster replay updates best")
+	check(int(App.stats["total_moves"]) == 36, "archive: moves accumulate")
+	# Archive screen lists 30 days and launches the selected one.
+	var scr := _instantiate("res://scenes/daily_archive.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(scr.list_box.get_child_count() == 31, "archive: 30 day buttons + padding (%d)" % scr.list_box.get_child_count())
+	check(scr.first_row != null and scr.first_row.text.contains("Best  9 moves"), "archive: solved day shows best (%s)" % (str(scr.first_row.text) if scr.first_row != null else "?"))
+	App.last_requested_scene = ""
+	scr.first_row.pressed.emit()
+	check(App.last_requested_scene == App.SCENE_GAME, "archive: picking a day requests game scene")
+	check(App.pending_origin == "daily_archive", "archive: pending origin")
+	check(App.pending_return_scene == App.SCENE_ARCHIVE, "archive: returns to archive screen")
+	check(App.pending_level != null and str((App.pending_level as LevelData).meta.get("daily", "")) == yesterday, "archive: pending level is that date's daily")
+	var game := _instantiate("res://scenes/game.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(str(game.origin) == "daily_archive", "archive: game origin")
+	check(str(game.title_label.text).contains("Daily"), "archive: game title (%s)" % str(game.title_label.text))
+	App.pending_level = null
+	game.queue_free()
+	scr.queue_free()
+	await get_tree().process_frame
+	App.daily_results = {}
+
+
+# --------------------------------------------------------------- time attack
+
+func _test_time_attack() -> void:
+	App.time_attack_best = {}
+	App.stats["time_attack_solved"] = 0
+	App.stats["total_moves"] = 0
+	# Time formatting.
+	check(App.format_time_ms(0) == "0:00.0", "ta: zero format (%s)" % App.format_time_ms(0))
+	check(App.format_time_ms(73400) == "1:13.4", "ta: 1:13.4 format (%s)" % App.format_time_ms(73400))
+	check(App.format_time_ms(59999) == "1:00.0", "ta: rounding to next second (%s)" % App.format_time_ms(59999))
+	check(App.format_time_ms(61234) == "1:01.2", "ta: tenths format (%s)" % App.format_time_ms(61234))
+	# Tiers & start flow.
+	check(int(App.time_attack_tier("medium").get("colors", 0)) == 7, "ta: medium tier definition")
+	check(str(App.time_attack_tier("nope").get("id", "")) == "easy", "ta: unknown tier falls back to easy")
+	App.last_requested_scene = ""
+	App.start_time_attack("easy")
+	check(App.last_requested_scene == App.SCENE_GAME, "ta: start requests game scene")
+	check(App.pending_origin == "time_attack", "ta: pending origin")
+	check(App.pending_return_scene == App.SCENE_TIME_ATTACK, "ta: returns to the time attack screen")
+	var ld: LevelData = App.pending_level
+	check(ld != null and str(ld.meta.get("tier", "")) == "easy", "ta: level carries the tier")
+	if ld != null:
+		check(ld.bottles.size() == 7, "ta: easy has 5 colors + 2 empties (%d)" % ld.bottles.size())
+		check(ld.total_units() == 20, "ta: easy has 20 units (%d)" % ld.total_units())
+		var res: Dictionary = LevelSolver.solve(ld.bottles, ld.caps(), 60000)
+		check(int(res["status"]) == LevelSolver.Status.SOLVABLE, "ta: generated puzzle is solvable")
+	App.pending_level = null
+	# Record bookkeeping.
+	check(App.time_attack_best_for("easy") == 0, "ta: no record initially")
+	var r1: Dictionary = App.complete_time_attack("easy", 30000, 10)
+	check(bool(r1["new_best"]) and int(r1["best"]) == 30000, "ta: first solve sets record")
+	var r2: Dictionary = App.complete_time_attack("easy", 41000, 12)
+	check(not bool(r2["new_best"]) and int(r2["best"]) == 30000, "ta: slower run keeps record")
+	var r3: Dictionary = App.complete_time_attack("easy", 25500, 9)
+	check(bool(r3["new_best"]) and int(r3["best"]) == 25500, "ta: faster run updates record")
+	var r4: Dictionary = App.complete_time_attack("medium", 90000, 20)
+	check(bool(r4["new_best"]) and App.time_attack_best_for("medium") == 90000, "ta: records are per tier")
+	check(int(App.stats["time_attack_solved"]) == 4, "ta: solved counter (%d)" % int(App.stats["time_attack_solved"]))
+	check(int(App.stats["total_moves"]) == 51, "ta: moves counted (%d)" % int(App.stats["total_moves"]))
+	# Time Attack screen lists tiers with their records and starts them.
+	var scr := _instantiate("res://scenes/time_attack.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(scr.tier_buttons.size() == 3, "ta: three tier buttons")
+	if scr.tier_buttons.size() == 3:
+		check(scr.tier_buttons[0].text.contains("Easy") and scr.tier_buttons[0].text.contains("0:25.5"), "ta: easy button shows record (%s)" % scr.tier_buttons[0].text)
+		check(scr.tier_buttons[1].text.contains("Best  1:30.0"), "ta: medium record shown (%s)" % scr.tier_buttons[1].text)
+		check(scr.tier_buttons[2].text.contains("No record yet"), "ta: hard has no record yet (%s)" % scr.tier_buttons[2].text)
+		App.last_requested_scene = ""
+		scr.tier_buttons[2].pressed.emit()
+		check(App.last_requested_scene == App.SCENE_GAME and App.pending_origin == "time_attack", "ta: tier button starts a run")
+		check(App.pending_level != null and str((App.pending_level as LevelData).meta.get("tier", "")) == "hard", "ta: hard tier selected")
+		App.pending_level = null
+	scr.queue_free()
+	await get_tree().process_frame
+	await _test_time_attack_in_game()
+
+
+func _test_time_attack_in_game() -> void:
+	# Timer HUD: waits for the first pour, holds while paused, records the win.
+	var tiny: LevelData = LevelData.new()
+	tiny.level_name = "Time Attack"
+	tiny.capacity = 2
+	tiny.bottles = [[0, 1], [1, 0], []]
+	tiny.source = "time_attack"
+	tiny.meta = {"tier": "hard"}
+	App.pending_level = tiny
+	App.pending_origin = "time_attack"
+	App.pending_return_scene = App.SCENE_TIME_ATTACK
+	App.pending_campaign_number = 0
+	App.pending_level_id = ""
+	App.time_attack_best = {}
+	var game := _instantiate("res://scenes/game.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(game.time_label.visible, "ta: timer visible in the HUD")
+	check(not game._ta_running and int(game._ta_ms) == 0, "ta: clock waits for the first pour")
+	await get_tree().create_timer(0.15).timeout
+	check(int(game._ta_ms) == 0, "ta: clock does not run before the first pour")
+	_tap_bottle(game, 0)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 2)
+	await _wait_idle(game)
+	check(game._ta_running and game._ta_ms > 100.0, "ta: clock runs after the first pour (%.0f ms)" % game._ta_ms)
+	# Pause holds the clock.
+	game._on_pause_pressed()
+	var paused_ms: float = game._ta_ms
+	await get_tree().create_timer(0.25).timeout
+	check(absf(game._ta_ms - paused_ms) < 1.0, "ta: pause holds the clock")
+	game._resume_from_pause()
+	await _close_modals()
+	# Finish the puzzle: 1->0, 2->1.
+	_tap_bottle(game, 1)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 0)
+	await _wait_idle(game)
+	_tap_bottle(game, 2)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 1)
+	await _wait_idle(game)
+	check(game.won, "ta: puzzle solved")
+	check(not game._ta_running and game._ta_done, "ta: clock stops at the win")
+	var recorded: int = App.time_attack_best_for("hard")
+	check(recorded > 0 and recorded >= 100, "ta: win records the tier best (%d ms)" % recorded)
+	check(int(App.stats["time_attack_solved"]) == 5, "ta: in-game win counts a solve (%d)" % int(App.stats["time_attack_solved"]))
+	await get_tree().process_frame
+	var modal_btns: Array = []
+	for c in get_children():
+		if c is CanvasLayer:
+			_collect_buttons(c, modal_btns)
+	var new_btn: Button = null
+	for b in modal_btns:
+		if (b as Button).text == "New Puzzle":
+			new_btn = b
+	check(new_btn != null, "ta: win modal offers New Puzzle")
+	if new_btn != null:
+		App.last_requested_scene = ""
+		new_btn.pressed.emit()
+		check(App.last_requested_scene == App.SCENE_GAME and App.pending_origin == "time_attack", "ta: New Puzzle starts another run")
+		check(App.pending_level != null and str((App.pending_level as LevelData).meta.get("tier", "")) == "hard", "ta: New Puzzle keeps the tier")
+		App.pending_level = null
+	await _close_modals()
+	# Replay resets the clock for the same puzzle.
+	game._reset_board()
+	check(int(game._ta_ms) == 0 and not game._ta_running and not game._ta_done, "ta: restart resets the clock")
+	check(game.time_label.visible and game.time_label.text == "0:00.0", "ta: timer label reset (%s)" % game.time_label.text)
+	App.pending_level = null
+	await _close_modals()
+	game.queue_free()
+	await get_tree().process_frame
+
+
+# ------------------------------------------------------- challenge modifiers
+
+func _test_challenge_modifiers() -> void:
+	App.random_mods = {"no_undo": false, "no_hints": false, "no_powerups": false}
+	App.stats["challenge_solved"] = 0
+	App.stats["random_solved"] = 0
+	# Random setup exposes the toggles and stores them.
+	var rs := _instantiate("res://scenes/random_setup.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	rs.colors_stepper.set_value(4)
+	rs.capacity_stepper.set_value(3)
+	rs.empties_stepper.set_value(2)
+	rs.shuffle_stepper.set_value(0)
+	check(not rs.preview_label.text.contains("Challenge"), "mods: preview has no challenge text by default (%s)" % rs.preview_label.text)
+	rs.undo_mod_stepper.set_value(1)
+	rs.hints_mod_stepper.set_value(1)
+	rs.power_mod_stepper.set_value(1)
+	check(bool(App.random_mods.get("no_undo", false)) and bool(App.random_mods.get("no_hints", false)) and bool(App.random_mods.get("no_powerups", false)), "mods: toggles persist to App")
+	check(rs.preview_label.text.contains("Challenge:  No undo  ·  No hints  ·  No power-up"), "mods: preview summarises challenge (%s)" % rs.preview_label.text)
+	App.last_requested_scene = ""
+	var gen_btn := _find_button(rs, "Generate Puzzle", true)
+	if gen_btn != null:
+		gen_btn.pressed.emit()
+	check(App.pending_origin == "random" and App.last_requested_scene == App.SCENE_GAME, "mods: generate starts random game")
+	var gen_level: LevelData = App.pending_level
+	check(gen_level != null, "mods: level generated")
+	if gen_level != null:
+		var m: Dictionary = gen_level.meta.get("mods", {})
+		check(bool(m.get("no_undo", false)) and bool(m.get("no_hints", false)) and bool(m.get("no_powerups", false)), "mods: stored in level meta (%s)" % str(m))
+		check(gen_level.bottles.size() == 6 and gen_level.total_units() == 12, "mods: normal generation still applies")
+	App.pending_level = null
+	rs.queue_free()
+	await get_tree().process_frame
+	App.random_mods = {"no_undo": false, "no_hints": false, "no_powerups": false}
+	# In-game enforcement with all three modifiers on.
+	var ld: LevelData = LevelData.new()
+	ld.level_name = "Random Puzzle"
+	ld.capacity = 2
+	ld.bottles = [[0, 1], [1, 0], []]
+	ld.source = "random"
+	ld.meta = {"params": {"colors": 2, "capacity": 2, "empties": 1, "shuffle": 0, "hidden": 0}, "mods": {"no_undo": true, "no_hints": true, "no_powerups": true}}
+	App.pending_level = ld
+	App.pending_origin = "random"
+	App.pending_return_scene = App.SCENE_RANDOM
+	App.pending_campaign_number = 0
+	App.pending_level_id = ""
+	var game := _instantiate("res://scenes/game.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(game.title_label.text.contains("Challenge"), "mods: title flags the challenge (%s)" % game.title_label.text)
+	check(not game.undo_btn.visible and not game.redo_btn.visible and not game.scrubber.visible, "mods: undo controls hidden")
+	check(not game.hint_btn.visible, "mods: hint hidden")
+	check(not game.add_btn.visible, "mods: power-up hidden")
+	# One pour works, then every blocked helper does nothing.
+	_tap_bottle(game, 0)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 2)
+	await _wait_idle(game)
+	check(int(game.moves) == 1, "mods: pour works normally")
+	game._on_undo_pressed()
+	game._on_redo_pressed()
+	game._on_scrubber_changed(0.0)
+	check(int(game.moves) == 1 and game.bottles == [[0], [1, 0], [1]], "mods: undo handlers blocked")
+	game._on_hint_pressed()
+	check(game._hint_indices.is_empty(), "mods: hint handler blocked")
+	game._on_add_bottle_pressed()
+	check(game.views.size() == 3, "mods: +Bottle handler blocked")
+	# Keyboard shortcuts for blocked helpers do nothing too.
+	await _push_key(KEY_U)
+	check(int(game.moves) == 1, "mods: U key blocked")
+	await _push_key(KEY_H)
+	check(game._hint_indices.is_empty(), "mods: H key blocked")
+	await _push_key(KEY_B)
+	check(game.views.size() == 3, "mods: B key blocked")
+	# Finish: 1->0, 2->1.
+	_tap_bottle(game, 1)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 0)
+	await _wait_idle(game)
+	_tap_bottle(game, 2)
+	await get_tree().create_timer(0.2).timeout
+	_tap_bottle(game, 1)
+	await _wait_idle(game)
+	check(game.won, "mods: challenge puzzle solved")
+	check(int(App.stats["challenge_solved"]) == 1, "mods: challenge solve counted (%d)" % int(App.stats["challenge_solved"]))
+	check(int(App.stats["random_solved"]) == 1, "mods: random solve still counted")
+	App.pending_level = null
+	await _close_modals()
+	game.queue_free()
+	await get_tree().process_frame
+	# A plain random puzzle still shows every helper.
+	var ld2: LevelData = LevelData.new()
+	ld2.level_name = "Random Puzzle"
+	ld2.capacity = 2
+	ld2.bottles = [[0, 1], [1, 0], []]
+	ld2.source = "random"
+	ld2.meta = {"params": {}, "mods": {"no_undo": false, "no_hints": false, "no_powerups": false}}
+	App.pending_level = ld2
+	App.pending_origin = "random"
+	App.pending_return_scene = App.SCENE_RANDOM
+	var game2 := _instantiate("res://scenes/game.tscn")
+	await get_tree().process_frame
+	await get_tree().process_frame
+	await get_tree().process_frame
+	check(game2.undo_btn.visible and game2.hint_btn.visible and game2.add_btn.visible and game2.scrubber.visible, "mods: helpers visible without modifiers")
+	check(not game2.title_label.text.contains("Challenge"), "mods: plain title has no challenge flag (%s)" % game2.title_label.text)
+	App.pending_level = null
+	await _close_modals()
+	game2.queue_free()
+	await get_tree().process_frame
+	App.stats["challenge_solved"] = 0
+	App.stats["random_solved"] = 0

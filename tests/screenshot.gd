@@ -29,6 +29,9 @@ func _ready() -> void:
 	await _shot_my_levels()
 	await _shot_settings()
 	await _shot_stats()
+	await _shot_daily_archive()
+	await _shot_time_attack()
+	await _shot_challenge_and_timed_games()
 	print("SCREENSHOTS_DONE")
 	App.navigation_enabled = true
 	get_tree().quit(0)
@@ -270,7 +273,7 @@ func _shot_settings() -> void:
 func _shot_stats() -> void:
 	App.campaign_level = 8
 	App.campaign_best_moves = {"1": 5, "2": 6, "3": 7, "4": 8, "5": 9, "6": 10, "7": 12}
-	App.stats = {"random_solved": 14, "custom_solved": 6, "daily_solved": 9, "total_moves": 187}
+	App.stats = {"random_solved": 14, "custom_solved": 6, "daily_solved": 9, "total_moves": 187, "time_attack_solved": 5, "challenge_solved": 3}
 	App.daily_streak = 4
 	App.daily_best_streak = 6
 	App.custom_levels = [{"id": "x", "name": "Demo", "capacity": 4, "bottles": [[0], []], "created": 1, "cleared": false}]
@@ -278,9 +281,66 @@ func _shot_stats() -> void:
 	await _timer(0.4)
 	await _capture("16_stats.png")
 	await _drop(sc)
-	App.stats = {"random_solved": 0, "custom_solved": 0, "daily_solved": 0, "total_moves": 0}
+	App.stats = {"random_solved": 0, "custom_solved": 0, "daily_solved": 0, "total_moves": 0, "time_attack_solved": 0, "challenge_solved": 0}
 	App.daily_streak = 0
 	App.daily_best_streak = 0
 	App.campaign_level = 1
 	App.campaign_best_moves = {}
 	App.custom_levels = []
+
+
+func _shot_daily_archive() -> void:
+	App.daily_results = {App.yesterday_string(): 14}
+	var da := _new_scene("res://scenes/daily_archive.tscn")
+	await _timer(0.4)
+	await _capture("18_daily_archive.png")
+	await _drop(da)
+	App.daily_results = {}
+
+
+func _shot_time_attack() -> void:
+	App.time_attack_best = {"easy": 25300, "medium": 61200}
+	var ta := _new_scene("res://scenes/time_attack.tscn")
+	await _timer(0.4)
+	await _capture("19_time_attack.png")
+	await _drop(ta)
+	App.time_attack_best = {}
+
+
+func _shot_challenge_and_timed_games() -> void:
+	# Challenge-mode HUD: undo/scrubber/hint/power-up removed.
+	var ld: LevelData = LevelData.new()
+	ld.level_name = "Random Puzzle"
+	ld.capacity = 4
+	ld.bottles = [[0, 1, 2, 3], [1, 0, 3, 2], [2, 3, 0, 1], [3, 2, 1, 0], [], []]
+	ld.source = "random"
+	ld.meta = {"params": {"colors": 4, "capacity": 4, "empties": 2, "shuffle": 1, "hidden": 0}, "mods": {"no_undo": true, "no_hints": true, "no_powerups": true}}
+	App.pending_level = ld
+	App.pending_origin = "random"
+	App.pending_return_scene = App.SCENE_RANDOM
+	App.pending_campaign_number = 0
+	App.pending_level_id = ""
+	var game := _new_scene("res://scenes/game.tscn")
+	await _timer(0.5)
+	await _capture("20_game_challenge.png")
+	await _drop(game)
+	App.pending_level = null
+	# Time attack HUD: gold timer in the top bar.
+	var tl: LevelData = LevelData.new()
+	tl.level_name = "Time Attack"
+	tl.capacity = 4
+	tl.bottles = [[0, 1, 2, 3], [1, 0, 3, 2], [2, 3, 0, 1], [3, 2, 1, 0], [], []]
+	tl.source = "time_attack"
+	tl.meta = {"tier": "easy"}
+	App.pending_level = tl
+	App.pending_origin = "time_attack"
+	App.pending_return_scene = App.SCENE_TIME_ATTACK
+	var tgame := _new_scene("res://scenes/game.tscn")
+	await _timer(0.4)
+	tgame._ta_running = true
+	tgame._ta_ms = 12340.0
+	tgame._refresh_time_label()
+	await _timer(0.25)
+	await _capture("21_game_time_attack.png")
+	await _drop(tgame)
+	App.pending_level = null

@@ -38,6 +38,7 @@ var stream: PourStream
 var scrubber: HSlider
 var title_label: Label
 var moves_label: Label
+var time_label: Label
 var undo_btn: Button
 var redo_btn: Button
 var restart_btn: Button
@@ -57,6 +58,13 @@ var _queued_moves: Array = []      # pours lined up while one is animating
 var _queue_running: bool = false
 var _back_requested: bool = false
 var _cursor_idx: int = -1          # keyboard / gamepad cursor
+
+# challenge modifiers (random puzzles) and time attack mode state
+var _mods: Dictionary = {}
+var _ta_ms: float = 0.0
+var _ta_running: bool = false
+var _ta_done: bool = false
+var _ta_label_cache: String = ""
 
 # state of the pour currently being animated
 var _pour_src: BottleView
@@ -85,12 +93,65 @@ func _ready() -> void:
 		origin = "campaign"
 		return_scene = App.SCENE_MAIN
 		campaign_number = App.campaign_level
+	_read_mods()
 	_build_ui()
 	_setup_level()
 
 
 func _spd() -> float:
 	return FAST_FACTOR if App.anim_fast else 1.0
+
+
+func _process(delta: float) -> void:
+	if origin != "time_attack" or not _ta_running or _ta_done or won:
+		return
+	if get_tree().paused:
+		return
+	_ta_ms += delta * 1000.0
+	_refresh_time_label()
+
+
+func _read_mods() -> void:
+	_mods = {}
+	if origin != "random":
+		return
+	var raw: Variant = level.meta.get("mods", {})
+	if raw is Dictionary:
+		var rd: Dictionary = raw
+		_mods = {
+			"no_undo": bool(rd.get("no_undo", false)),
+			"no_hints": bool(rd.get("no_hints", false)),
+			"no_powerups": bool(rd.get("no_powerups", false)),
+		}
+
+
+func _mod_on(key: String) -> bool:
+	return bool(_mods.get(key, false))
+
+
+func _any_mod() -> bool:
+	return _mod_on("no_undo") or _mod_on("no_hints") or _mod_on("no_powerups")
+
+
+## Challenge modifiers remove the helpers they block from the HUD entirely.
+func _apply_modifiers_ui() -> void:
+	if _mod_on("no_undo"):
+		scrubber.visible = false
+		undo_btn.visible = false
+		redo_btn.visible = false
+	if _mod_on("no_hints"):
+		hint_btn.visible = false
+	if _mod_on("no_powerups"):
+		add_btn.visible = false
+
+
+func _refresh_time_label() -> void:
+	if time_label == null:
+		return
+	var txt: String = App.format_time_ms(int(_ta_ms))
+	if txt != _ta_label_cache:
+		_ta_label_cache = txt
+		time_label.text = txt
 
 
 func _build_ui() -> void:
@@ -118,6 +179,9 @@ func _build_ui() -> void:
 	title_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	title_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	top_bar.add_child(title_label)
+	time_label = UiKit.label("0:00.0", 24, UiKit.GOLD, true)
+	time_label.visible = origin == "time_attack"
+	top_bar.add_child(time_label)
 	moves_label = UiKit.label("Moves  0", 22, UiKit.TEXT_DIM)
 	top_bar.add_child(moves_label)
 	var pause_btn := UiKit.btn("Pause", "ghost", 20, true)
@@ -176,6 +240,7 @@ func _build_ui() -> void:
 		var new_btn := UiKit.btn("New Puzzle", "gold", 21, true)
 		new_btn.pressed.connect(_on_new_puzzle_pressed)
 		bottom_bar.add_child(new_btn)
+	_apply_modifiers_ui()
 
 
 func _setup_level() -> void:
@@ -193,6 +258,9 @@ func _setup_level() -> void:
 	_back_requested = false
 	_extra_bottles_left = ADD_BOTTLE_USES
 	_cursor_idx = -1
+	_ta_ms = 0.0
+	_ta_running = false
+	_ta_done = false
 	_states = [LevelRules.clone_bottles(bottles)]
 	_hist_pos = 0
 	if stream != null:
@@ -213,6 +281,7 @@ func _setup_level() -> void:
 		views.append(view)
 	title_label.text = _title_text()
 	_refresh_hud()
+	_refresh_time_label()
 	_pending_relayout = false
 	_relayout()
 
@@ -223,6 +292,8 @@ func _title_text() -> String:
 		t = "Level %d" % campaign_number
 	elif origin == "daily":
 		t = "Daily Challenge"
+	elif origin == "daily_archive":
+		t = "Daily  ·  " + App.daily_date_short(str(level.meta.get("daily", "")))
 	else:
 		var nm: String = level.level_name.strip_edges()
 		if nm == "" or nm == "Untitled":
@@ -239,17 +310,19 @@ func _title_text() -> String:
 			t = nm
 	if level.hidden:
 		t += "  ·  Hidden Colors"
+	if origin == "random" and _any_mod():
+		t += "  ·  Challenge"
 	return t
 
 
 func _refresh_hud() -> void:
 	moves_label.text = "Moves  %d" % moves
 	var anim: bool = phase != Phase.IDLE
-	undo_btn.disabled = anim or _hist_pos <= 0
-	redo_btn.disabled = anim or _hist_pos >= _states.size() - 1
+	undo_btn.disabled = anim or _hist_pos <= 0 or _mod_on("no_undo")
+	redo_btn.disabled = anim or _hist_pos >= _states.size() - 1 or _mod_on("no_undo")
 	restart_btn.disabled = anim or won
-	hint_btn.disabled = won or anim
-	add_btn.disabled = anim or won or _extra_bottles_left <= 0 or views.size() >= MAX_BOTTLES
+	hint_btn.disabled = won or anim or _mod_on("no_hints")
+	add_btn.disabled = anim or won or _extra_bottles_left <= 0 or views.size() >= MAX_BOTTLES or _mod_on("no_powerups")
 	add_btn.text = "+ Bottle (%d)" % _extra_bottles_left
 	_refresh_scrubber()
 
@@ -436,6 +509,8 @@ func _can_queue_move(from_idx: int, to_idx: int) -> bool:
 
 func _do_pour(from_idx: int, to_idx: int) -> void:
 	phase = Phase.ANIMATING
+	if origin == "time_attack" and not _ta_running and not _ta_done:
+		_ta_running = true
 	_pour_from_idx = from_idx
 	_pour_to_idx = to_idx
 	_refresh_hud()
@@ -667,7 +742,7 @@ func _apply_state(pos: int) -> void:
 
 
 func _on_undo_pressed() -> void:
-	if phase != Phase.IDLE or won or _hist_pos <= 0:
+	if phase != Phase.IDLE or won or _hist_pos <= 0 or _mod_on("no_undo"):
 		return
 	_queued_moves.clear()
 	_apply_state(_hist_pos - 1)
@@ -675,7 +750,7 @@ func _on_undo_pressed() -> void:
 
 
 func _on_redo_pressed() -> void:
-	if phase != Phase.IDLE or won or _hist_pos >= _states.size() - 1:
+	if phase != Phase.IDLE or won or _hist_pos >= _states.size() - 1 or _mod_on("no_undo"):
 		return
 	_apply_state(_hist_pos + 1)
 	Sfx.play("select", 0.05)
@@ -684,7 +759,7 @@ func _on_redo_pressed() -> void:
 func _on_scrubber_changed(value: float) -> void:
 	if _updating_scrub:
 		return
-	if phase != Phase.IDLE or won:
+	if phase != Phase.IDLE or won or _mod_on("no_undo"):
 		_refresh_scrubber()
 		return
 	_apply_state(int(round(value)))
@@ -745,6 +820,10 @@ func _on_pause_pressed() -> void:
 	get_tree().paused = true
 	Sfx.play("click")
 	var sub: String = "%s\nMoves:  %d" % [title_label.text, moves]
+	if origin == "time_attack":
+		sub += "\nTime:  %s" % App.format_time_ms(int(_ta_ms))
+	if origin == "random" and _any_mod():
+		sub += "\nChallenge:  %s" % App.mods_summary(_mods)
 	UiModal.open(self, "Paused", sub, [
 		{"text": "Resume", "kind": "primary", "callable": _resume_from_pause},
 		{"text": "Restart", "kind": "secondary", "callable": _restart_from_pause},
@@ -769,7 +848,7 @@ func _leave_from_pause() -> void:
 # ------------------------------------------------------------- power-up
 
 func _on_add_bottle_pressed() -> void:
-	if phase != Phase.IDLE or won or _extra_bottles_left <= 0 or views.size() >= MAX_BOTTLES:
+	if phase != Phase.IDLE or won or _extra_bottles_left <= 0 or views.size() >= MAX_BOTTLES or _mod_on("no_powerups"):
 		return
 	_clear_hints()
 	_extra_bottles_left -= 1
@@ -794,7 +873,7 @@ func _on_add_bottle_pressed() -> void:
 # ------------------------------------------------------------------- hints
 
 func _on_hint_pressed() -> void:
-	if phase != Phase.IDLE or won:
+	if phase != Phase.IDLE or won or _mod_on("no_hints"):
 		return
 	hint_btn.disabled = true
 	_clear_hints()
@@ -870,7 +949,7 @@ func _generate_new_random() -> void:
 	ld.level_name = "Random Puzzle"
 	ld.source = "random"
 	ld.hidden = hidden_i == 1
-	ld.meta = {"params": {"colors": colors, "capacity": cap, "empties": empties, "shuffle": shuffle_idx, "hidden": hidden_i}}
+	ld.meta = {"params": {"colors": colors, "capacity": cap, "empties": empties, "shuffle": shuffle_idx, "hidden": hidden_i}, "mods": _mods.duplicate()}
 	App.start_random(ld)
 
 
@@ -890,6 +969,7 @@ func _on_win() -> void:
 	Sfx.play("win")
 	_spawn_confetti()
 	var body: String = "Moves:  %d" % moves
+	var win_title: String = "Level Complete!"
 	var buttons: Array = []
 	match origin:
 		"campaign":
@@ -905,15 +985,42 @@ func _on_win() -> void:
 			var date_str: String = str(level.meta.get("daily", App.today_string()))
 			var dinfo: Dictionary = App.complete_daily(date_str, moves)
 			body += "\nStreak:  %d day(s)" % int(dinfo["streak"])
+			body += "\nBest:  %d" % int(dinfo["best"])
+			if bool(dinfo["new_best"]):
+				body += "   ·   New best!"
 			if bool(dinfo["new"]):
 				body += "   ·   Come back tomorrow for a new puzzle!"
 			buttons.append({"text": "Replay", "kind": "secondary", "callable": _reset_board})
 			buttons.append({"text": "Menu", "kind": "primary", "callable": _leave})
+		"daily_archive":
+			var arch_date: String = str(level.meta.get("daily", ""))
+			var ainfo: Dictionary = App.complete_daily_archive(arch_date, moves)
+			body += "\nBest:  %d" % int(ainfo["best"])
+			if bool(ainfo["new_best"]):
+				body += "   ·   New best!"
+			buttons.append({"text": "Archive", "kind": "primary", "callable": _leave})
+			buttons.append({"text": "Replay", "kind": "secondary", "callable": _reset_board})
+			buttons.append({"text": "Menu", "kind": "ghost", "callable": func() -> void: App.goto_scene(App.SCENE_MAIN)})
+		"time_attack":
+			_ta_running = false
+			_ta_done = true
+			var ms: int = int(round(_ta_ms))
+			var tier: String = str(level.meta.get("tier", "easy"))
+			var tinfo: Dictionary = App.complete_time_attack(tier, ms, moves)
+			win_title = "Time Attack Complete!"
+			body = "Time:  %s\nMoves:  %d\nBest:  %s" % [App.format_time_ms(ms), moves, App.format_time_ms(int(tinfo["best"]))]
+			if bool(tinfo["new_best"]):
+				body += "   ·   New record!"
+			buttons.append({"text": "New Puzzle", "kind": "gold", "callable": func() -> void: App.start_time_attack(tier)})
+			buttons.append({"text": "Replay", "kind": "secondary", "callable": _reset_board})
+			buttons.append({"text": "Time Attack", "kind": "ghost", "callable": _leave})
 		"editor":
 			buttons.append({"text": "Back to Editor", "kind": "primary", "callable": _leave})
 			buttons.append({"text": "Replay", "kind": "secondary", "callable": _reset_board})
 		"random":
-			App.record_random_solved(moves)
+			App.record_random_solved(moves, _any_mod())
+			if _any_mod():
+				body += "\nChallenge cleared:  %s" % App.mods_summary(_mods)
 			buttons.append({"text": "New Puzzle", "kind": "primary", "callable": _generate_new_random})
 			buttons.append({"text": "Replay", "kind": "secondary", "callable": _reset_board})
 			buttons.append({"text": "Setup", "kind": "ghost", "callable": _leave})
@@ -923,7 +1030,7 @@ func _on_win() -> void:
 			buttons.append({"text": "Play Again", "kind": "primary", "callable": _reset_board})
 			buttons.append({"text": "My Levels", "kind": "secondary", "callable": _leave})
 			buttons.append({"text": "Menu", "kind": "ghost", "callable": func() -> void: App.goto_scene(App.SCENE_MAIN)})
-	UiModal.open(self, "Level Complete!", body, buttons, {"width": 640})
+	UiModal.open(self, win_title, body, buttons, {"width": 640})
 
 
 func _spawn_confetti() -> void:

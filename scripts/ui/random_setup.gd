@@ -9,6 +9,9 @@ var capacity_stepper: UiStepper
 var empties_stepper: UiStepper
 var shuffle_stepper: UiStepper
 var hidden_stepper: UiStepper
+var undo_mod_stepper: UiStepper
+var hints_mod_stepper: UiStepper
+var power_mod_stepper: UiStepper
 var preview_label: Label
 
 
@@ -56,6 +59,19 @@ func _build() -> void:
 	hidden_stepper = UiStepper.create("Hidden colors", 0, 1, int(prefs.get("hidden", 0)), ["Visible", "Hidden"])
 	hidden_stepper.value_changed.connect(_on_any_changed)
 	v.add_child(hidden_stepper)
+	# --- challenge modifiers ---
+	var mods: Dictionary = App.random_mods
+	var mod_section := UiKit.label("CHALLENGE MODIFIERS  (OPTIONAL)", 16, UiKit.TEXT_FAINT, true)
+	v.add_child(mod_section)
+	undo_mod_stepper = UiStepper.create("Block undo & redo", 0, 1, 1 if bool(mods.get("no_undo", false)) else 0, ["Off", "On"])
+	undo_mod_stepper.value_changed.connect(_on_any_changed)
+	v.add_child(undo_mod_stepper)
+	hints_mod_stepper = UiStepper.create("Block hints", 0, 1, 1 if bool(mods.get("no_hints", false)) else 0, ["Off", "On"])
+	hints_mod_stepper.value_changed.connect(_on_any_changed)
+	v.add_child(hints_mod_stepper)
+	power_mod_stepper = UiStepper.create("Block + Bottle power-up", 0, 1, 1 if bool(mods.get("no_powerups", false)) else 0, ["Off", "On"])
+	power_mod_stepper.value_changed.connect(_on_any_changed)
+	v.add_child(power_mod_stepper)
 	preview_label = UiKit.label("", 20, UiKit.TEXT_DIM)
 	preview_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	v.add_child(preview_label)
@@ -76,7 +92,17 @@ func _build() -> void:
 
 
 func _on_any_changed(_value: int) -> void:
+	App.random_mods = _current_mods()
+	App.request_save()
 	_update_preview()
+
+
+func _current_mods() -> Dictionary:
+	return {
+		"no_undo": undo_mod_stepper.value == 1,
+		"no_hints": hints_mod_stepper.value == 1,
+		"no_powerups": power_mod_stepper.value == 1,
+	}
 
 
 func _update_preview() -> void:
@@ -84,6 +110,9 @@ func _update_preview() -> void:
 	var cap: int = capacity_stepper.value
 	var e: int = empties_stepper.value
 	preview_label.text = "%d colors  ×  %d layers  =  %d units  ·  %d bottles" % [c, cap, c * cap, c + e]
+	var summary: String = App.mods_summary(_current_mods())
+	if summary != "":
+		preview_label.text += "  ·  Challenge:  " + summary
 
 
 func _on_generate() -> void:
@@ -96,6 +125,8 @@ func _on_generate() -> void:
 		"hidden": hidden_stepper.value,
 	}
 	App.random_prefs = prefs
+	var mods: Dictionary = _current_mods()
+	App.random_mods = mods
 	App.request_save()
 	var colors: int = colors_stepper.value
 	var cap: int = capacity_stepper.value
@@ -106,5 +137,5 @@ func _on_generate() -> void:
 	ld.level_name = "Random Puzzle"
 	ld.source = "random"
 	ld.hidden = hidden_stepper.value == 1
-	ld.meta = {"params": prefs}
+	ld.meta = {"params": prefs, "mods": mods}
 	App.start_random(ld)

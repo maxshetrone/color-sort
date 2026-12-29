@@ -34,6 +34,8 @@ func _build() -> void:
 	v.add_child(_row("Daily challenges done", str(int(App.stats.get("daily_solved", 0)))))
 	v.add_child(_row("Current daily streak", "%d day(s)" % App.daily_streak))
 	v.add_child(_row("Best daily streak", "%d day(s)" % App.daily_best_streak))
+	v.add_child(_row("Time Attack solved", str(int(App.stats.get("time_attack_solved", 0)))))
+	v.add_child(_row("Challenge puzzles solved", str(int(App.stats.get("challenge_solved", 0)))))
 	v.add_child(_row("Total pours", str(int(App.stats.get("total_moves", 0)))))
 	v.add_child(_row("Custom levels created", str(App.custom_levels.size())))
 	var pad := Control.new()

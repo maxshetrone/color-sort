@@ -11,14 +11,27 @@ const SCENE_EDITOR := "res://scenes/editor.tscn"
 const SCENE_MY_LEVELS := "res://scenes/my_levels.tscn"
 const SCENE_SETTINGS := "res://scenes/settings.tscn"
 const SCENE_STATS := "res://scenes/stats.tscn"
+const SCENE_ARCHIVE := "res://scenes/daily_archive.tscn"
+const SCENE_TIME_ATTACK := "res://scenes/time_attack.tscn"
+
+const WEEKDAYS := ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"]
+const MONTHS := ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+
+## Time Attack difficulty tiers: a fresh random puzzle per attempt, best time saved.
+const TIME_ATTACK_TIERS: Array = [
+	{"id": "easy", "name": "Easy", "colors": 5, "capacity": 4, "empties": 2, "strength": 1.6},
+	{"id": "medium", "name": "Medium", "colors": 7, "capacity": 4, "empties": 2, "strength": 2.2},
+	{"id": "hard", "name": "Hard", "colors": 9, "capacity": 5, "empties": 2, "strength": 2.8},
+]
 
 # --- persisted state ---
 var campaign_level: int = 1
 var campaign_best_moves: Dictionary = {}   # str(level) -> best moves
 var custom_levels: Array = []              # Array of Dictionaries
 var random_prefs: Dictionary = {"colors": 5, "capacity": 4, "empties": 2, "shuffle": 1, "hidden": 0}
+var random_mods: Dictionary = {"no_undo": false, "no_hints": false, "no_powerups": false}
 var editor_draft: Dictionary = {}          # {} = no draft
-var stats: Dictionary = {"random_solved": 0, "custom_solved": 0, "daily_solved": 0, "total_moves": 0}
+var stats: Dictionary = {"random_solved": 0, "custom_solved": 0, "daily_solved": 0, "total_moves": 0, "time_attack_solved": 0, "challenge_solved": 0}
 var sound_on: bool = true
 
 # --- settings / accessibility ---
@@ -33,6 +46,8 @@ var skin_id: String = "classic"
 var daily_done_date: String = ""
 var daily_streak: int = 0
 var daily_best_streak: int = 0
+var daily_results: Dictionary = {}         # date "YYYY-MM-DD" -> best moves
+var time_attack_best: Dictionary = {}      # tier id -> best time in ms
 
 # --- session (not persisted) ---
 var pending_level: LevelData = null
@@ -93,6 +108,14 @@ func load_save() -> void:
 			"shuffle": clampi(int(pd.get("shuffle", 1)), 0, 3),
 			"hidden": clampi(int(pd.get("hidden", 0)), 0, 1),
 		}
+	var mods_raw: Variant = d.get("random_mods", {})
+	if mods_raw is Dictionary:
+		var md: Dictionary = mods_raw
+		random_mods = {
+			"no_undo": bool(md.get("no_undo", false)),
+			"no_hints": bool(md.get("no_hints", false)),
+			"no_powerups": bool(md.get("no_powerups", false)),
+		}
 	var draft_raw: Variant = d.get("editor_draft", {})
 	if draft_raw is Dictionary and not (draft_raw as Dictionary).is_empty():
 		var dd: Dictionary = draft_raw
@@ -114,6 +137,8 @@ func load_save() -> void:
 			"custom_solved": int(sd.get("custom_solved", 0)),
 			"daily_solved": int(sd.get("daily_solved", 0)),
 			"total_moves": int(sd.get("total_moves", 0)),
+			"time_attack_solved": int(sd.get("time_attack_solved", 0)),
+			"challenge_solved": int(sd.get("challenge_solved", 0)),
 		}
 	sound_on = bool(d.get("sound_on", true))
 	sfx_volume = clampf(float(d.get("sfx_volume", 0.8)), 0.0, 1.0)
@@ -125,6 +150,20 @@ func load_save() -> void:
 	daily_done_date = str(d.get("daily_done_date", ""))
 	daily_streak = maxi(0, int(d.get("daily_streak", 0)))
 	daily_best_streak = maxi(daily_streak, int(d.get("daily_best_streak", 0)))
+	daily_results = {}
+	var dr_raw: Variant = d.get("daily_results", {})
+	if dr_raw is Dictionary:
+		var drd: Dictionary = dr_raw
+		for k in drd.keys():
+			daily_results[str(k)] = int(drd[k])
+	time_attack_best = {}
+	var ta_raw: Variant = d.get("time_attack_best", {})
+	if ta_raw is Dictionary:
+		var tad: Dictionary = ta_raw
+		for k in tad.keys():
+			var ms: int = int(tad[k])
+			if ms > 0:
+				time_attack_best[str(k)] = ms
 
 
 func save() -> void:
@@ -134,6 +173,7 @@ func save() -> void:
 		"campaign_best_moves": campaign_best_moves,
 		"custom_levels": custom_levels,
 		"random_prefs": random_prefs,
+		"random_mods": random_mods,
 		"editor_draft": editor_draft,
 		"stats": stats,
 		"sound_on": sound_on,
@@ -146,6 +186,8 @@ func save() -> void:
 		"daily_done_date": daily_done_date,
 		"daily_streak": daily_streak,
 		"daily_best_streak": daily_best_streak,
+		"daily_results": daily_results,
+		"time_attack_best": time_attack_best,
 	}
 	var f := FileAccess.open(SAVE_PATH, FileAccess.WRITE)
 	if f == null:
@@ -268,8 +310,10 @@ func campaign_cleared_count() -> int:
 	return campaign_best_moves.size()
 
 
-func record_random_solved(moves: int = 0) -> void:
+func record_random_solved(moves: int = 0, challenge: bool = false) -> void:
 	stats["random_solved"] = int(stats.get("random_solved", 0)) + 1
+	if challenge:
+		stats["challenge_solved"] = int(stats.get("challenge_solved", 0)) + 1
 	stats["total_moves"] = int(stats.get("total_moves", 0)) + moves
 	save()
 
@@ -376,9 +420,17 @@ func daily_done_today() -> bool:
 ## Today's daily puzzle: deterministic from the date, so everyone gets the
 ## same layout on the same day.
 func daily_level() -> LevelData:
-	var d: Dictionary = Time.get_date_dict_from_system()
-	var date_str: String = today_string()
-	var seed_v: int = int(d["year"]) * 10000 + int(d["month"]) * 100 + int(d["day"])
+	return daily_level_for(today_string())
+
+
+## The daily puzzle for any date ("YYYY-MM-DD"); used by today's daily and the
+## Daily Archive.
+func daily_level_for(date_str: String) -> LevelData:
+	var parts: PackedStringArray = date_str.split("-")
+	var y: int = int(parts[0]) if parts.size() >= 1 else 2000
+	var m: int = int(parts[1]) if parts.size() >= 2 else 1
+	var dd: int = int(parts[2]) if parts.size() >= 3 else 1
+	var seed_v: int = y * 10000 + m * 100 + dd
 	var rng := RandomNumberGenerator.new()
 	rng.seed = seed_v
 	var colors: int = rng.randi_range(5, 8)
@@ -389,7 +441,7 @@ func daily_level() -> LevelData:
 	var ld: LevelData = LevelGenerator.generate_random(seed_v * 7 + 31337, cap, colors, 2, target)
 	ld.level_name = "Daily Challenge"
 	ld.source = "daily"
-	ld.hidden = int(d["day"]) % 5 == 0
+	ld.hidden = dd % 5 == 0
 	ld.meta = {"daily": date_str}
 	return ld
 
@@ -400,9 +452,10 @@ func start_daily() -> void:
 
 func complete_daily(date_str: String, moves: int) -> Dictionary:
 	stats["total_moves"] = int(stats.get("total_moves", 0)) + moves
+	var best_info: Dictionary = _record_daily_best(date_str, moves)
 	if daily_done_date == date_str:
 		save()
-		return {"new": false, "streak": daily_streak}
+		return {"new": false, "streak": daily_streak, "new_best": best_info["new_best"], "best": best_info["best"]}
 	var streak: int = 1
 	if daily_done_date == yesterday_string():
 		streak = daily_streak + 1
@@ -411,7 +464,144 @@ func complete_daily(date_str: String, moves: int) -> Dictionary:
 	daily_best_streak = maxi(daily_best_streak, streak)
 	stats["daily_solved"] = int(stats.get("daily_solved", 0)) + 1
 	save()
-	return {"new": true, "streak": streak}
+	return {"new": true, "streak": streak, "new_best": best_info["new_best"], "best": best_info["best"]}
+
+
+func _record_daily_best(date_str: String, moves: int) -> Dictionary:
+	var had: bool = daily_results.has(date_str)
+	var old_best: int = int(daily_results.get(date_str, 0))
+	var new_best: bool = (not had) or moves < old_best
+	if new_best:
+		daily_results[date_str] = moves
+	return {"new_best": new_best, "best": int(daily_results.get(date_str, moves))}
+
+
+# -------------------------------------------------------------- daily archive
+
+## The previous `count` daily dates, newest first (yesterday backwards).
+func recent_daily_dates(count: int = 30) -> Array:
+	var out: Array = []
+	var d: Dictionary = Time.get_date_dict_from_system()
+	var noon: int = int(Time.get_unix_time_from_datetime_dict({
+		"year": int(d["year"]), "month": int(d["month"]), "day": int(d["day"]),
+		"hour": 12, "minute": 0, "second": 0,
+	}))
+	for i in range(1, count + 1):
+		var dd: Dictionary = Time.get_date_dict_from_unix_time(noon - 86400 * i)
+		out.append("%04d-%02d-%02d" % [int(dd["year"]), int(dd["month"]), int(dd["day"])])
+	return out
+
+
+func _date_dict(date_str: String) -> Dictionary:
+	var parts: PackedStringArray = date_str.split("-")
+	var y: int = int(parts[0]) if parts.size() >= 1 else 2000
+	var m: int = int(parts[1]) if parts.size() >= 2 else 1
+	var dd: int = int(parts[2]) if parts.size() >= 3 else 1
+	var unix: int = int(Time.get_unix_time_from_datetime_dict({
+		"year": y, "month": m, "day": dd, "hour": 12, "minute": 0, "second": 0,
+	}))
+	return Time.get_datetime_dict_from_unix_time(unix)
+
+
+## "Tue  ·  Dec 23" (adds the year when it is not the current year).
+func daily_date_label(date_str: String) -> String:
+	var d: Dictionary = _date_dict(date_str)
+	var wd: int = clampi(int(d.get("weekday", 0)), 0, 6)
+	var mo: int = clampi(int(d.get("month", 1)), 1, 12)
+	var label: String = "%s  ·  %s %d" % [WEEKDAYS[wd], MONTHS[mo - 1], int(d.get("day", 1))]
+	var today_d: Dictionary = Time.get_date_dict_from_system()
+	if int(d.get("year", 0)) != int(today_d["year"]):
+		label += ", %d" % int(d.get("year", 0))
+	return label
+
+
+func daily_date_short(date_str: String) -> String:
+	var d: Dictionary = _date_dict(date_str)
+	var mo: int = clampi(int(d.get("month", 1)), 1, 12)
+	return "%s %d" % [MONTHS[mo - 1], int(d.get("day", 1))]
+
+
+func daily_hidden_for(date_str: String) -> bool:
+	var parts: PackedStringArray = date_str.split("-")
+	var dd: int = int(parts[2]) if parts.size() >= 3 else 0
+	return dd % 5 == 0
+
+
+func daily_archive_best(date_str: String) -> int:
+	return int(daily_results.get(date_str, -1))
+
+
+func start_daily_archive(date_str: String) -> void:
+	start_level(daily_level_for(date_str), "daily_archive", SCENE_ARCHIVE)
+
+
+## Archive replays never touch today's state or the streak.
+func complete_daily_archive(date_str: String, moves: int) -> Dictionary:
+	stats["total_moves"] = int(stats.get("total_moves", 0)) + moves
+	var best_info: Dictionary = _record_daily_best(date_str, moves)
+	save()
+	return best_info
+
+
+# ---------------------------------------------------------------- time attack
+
+func time_attack_tier(tier_id: String) -> Dictionary:
+	for t in TIME_ATTACK_TIERS:
+		if str((t as Dictionary)["id"]) == tier_id:
+			return t
+	return TIME_ATTACK_TIERS[0]
+
+
+func time_attack_best_for(tier_id: String) -> int:
+	return int(time_attack_best.get(tier_id, 0))
+
+
+func start_time_attack(tier_id: String) -> void:
+	var tier: Dictionary = time_attack_tier(tier_id)
+	var colors: int = int(tier["colors"])
+	var cap: int = int(tier["capacity"])
+	var empties: int = int(tier["empties"])
+	var target: int = int(round(float(tier["strength"]) * float(colors * cap)))
+	var ld: LevelData = LevelGenerator.generate_random(randi(), cap, colors, empties, target)
+	ld.level_name = "Time Attack"
+	ld.source = "time_attack"
+	ld.meta = {"tier": str(tier["id"])}
+	start_level(ld, "time_attack", SCENE_TIME_ATTACK)
+
+
+func complete_time_attack(tier_id: String, ms: int, moves: int) -> Dictionary:
+	stats["total_moves"] = int(stats.get("total_moves", 0)) + moves
+	stats["time_attack_solved"] = int(stats.get("time_attack_solved", 0)) + 1
+	ms = maxi(1, ms)
+	var old_best: int = int(time_attack_best.get(tier_id, 0))
+	var new_best: bool = old_best <= 0 or ms < old_best
+	if new_best:
+		time_attack_best[tier_id] = ms
+	save()
+	return {"new_best": new_best, "best": int(time_attack_best.get(tier_id, ms))}
+
+
+## "m:ss.t" for milliseconds ("0:07.3", "1:13.4").
+func format_time_ms(ms: int) -> String:
+	var t: int = maxi(0, int(round(float(ms) / 100.0)))
+	var tenths: int = t % 10
+	var secs: int = (t / 10) % 60
+	var mins: int = t / 600
+	return "%d:%02d.%d" % [mins, secs, tenths]
+
+
+# ---------------------------------------------------------- challenge mods
+
+## Human-readable summary of active challenge modifiers ("" when none).
+func mods_summary(mods: Dictionary) -> String:
+	var parts: PackedStringArray = PackedStringArray()
+	if bool(mods.get("no_undo", false)):
+		parts.append("No undo")
+	if bool(mods.get("no_hints", false)):
+		parts.append("No hints")
+	if bool(mods.get("no_powerups", false)):
+		parts.append("No power-up")
+	return "  ·  ".join(parts)
 
 
 # ------------------------------------------------------------ themes & skins
