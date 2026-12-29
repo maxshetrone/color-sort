@@ -1,0 +1,7 @@
+# Godot 4+ specific ignores
+.godot/
+/android/
+
+# Local web export output (rebuilt by the GitHub Actions workflow)
+/build/
+
