@@ -4,7 +4,7 @@ A water-sort puzzle game built with Godot 4.8. Pour colored liquids between bott
 
 **Play in the browser:** <https://maxshetrone.github.io/color-sort/>
 
-Features: endless campaign, random puzzle generator with optional challenge modifiers (no undo / no hints / no power-up), daily challenge plus a Daily Archive of past dailies, Time Attack with saved best times per difficulty, level editor with shareable `CS1:` level codes, stats, unlockable themes, undo/redo history scrubber, accessibility options (color-blind shapes, hidden colors), and keyboard/gamepad navigation.
+Features: endless campaign, random puzzle generator with optional challenge modifiers (no undo / no hints / no power-up), daily challenge plus a Daily Archive of past dailies, Time Attack with saved best times per difficulty, level editor with shareable `CS1:` level codes, stats, unlockable themes, undo/redo history scrubber, accessibility options (color-blind shapes, hidden colors), and keyboard/gamepad navigation. Installs as a home-screen app (PWA) and runs offline after the first visit.
 
 ## Project layout
 
@@ -25,7 +25,7 @@ godot --path .
 
 ## Export for the Web
 
-The **Web** export preset is already configured in `export_presets.cfg` (single-threaded build, so it runs on plain GitHub Pages with no special headers).
+The **Web** export preset is already configured in `export_presets.cfg` (single-threaded build, so it runs on plain GitHub Pages with no special headers). It also enables the PWA export (web manifest, service worker for offline play, and the icons under `icons/` — regenerate those with `godot --headless --path . --script res://tests/make_pwa_icons.gd` if `icon.svg` changes).
 
 1. In the Godot editor: **Project → Export…**
 2. Select the **Web** preset and click **Export Project**, targeting `build/web/index.html`.
@@ -55,7 +55,9 @@ The game is served at <https://maxshetrone.github.io/color-sort/>.
 
 ## Play on iPad
 
-Open the deployed URL in Safari, tap **Share → Add to Home Screen**, and launch from the home screen for a fullscreen experience. Audio starts after the first tap (browser autoplay rules).
+Open <https://maxshetrone.github.io/color-sort/> in Safari and tap **Share → Add to Home Screen**. The game is an installable PWA: launched from the home screen it runs fullscreen in standalone mode with the Color Sort icon, starts instantly after the first run (the whole build is cached by a service worker), and keeps working offline. Audio starts after the first tap (browser autoplay rules).
+
+If you added the home-screen shortcut before the PWA update, remove it and add it again to pick up the new app icon and standalone launch.
 
 ## Tests
 
